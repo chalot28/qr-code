@@ -1,0 +1,8 @@
+defaultConfig {
+    // ...
+    applicationId "com.example.citadel_scanner"
+    minSdkVersion flutter.minSdkVersion  // <--- Nó viết chữ, không viết số!
+    targetSdkVersion flutter.targetSdkVersion
+    versionCode flutterVersionCode.toInteger()
+    versionName flutterVersionName
+}

@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+
+    <application
+        android:label="Citadel Scan"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher">
+        ```
+
+---
+
+### BƯỚC 3: Cấu hình "Độ phân giải" (`build.gradle`)
+Để tránh lỗi phiên bản khi build trên BlueStacks.
+
+1.  Vào thư mục: **`android/app/build.gradle`** (Lưu ý: file nằm trong thư mục **app** nhé).
+2.  Tìm đoạn `defaultConfig`.
+3.  Sửa dòng `minSdkVersion` thành **21** (BlueStacks 5 thường là Android 7+, yêu cầu min 21 cho thư viện CameraX).
+
+```gradle
+    defaultConfig {
+        // ...
+        applicationId "com.example.citadel_scanner"
+        minSdkVersion 21  // <-- SỬA SỐ NÀY THÀNH 21
+        targetSdkVersion flutter.targetSdkVersion
+        versionCode flutterVersionCode.toInteger()
+        versionName flutterVersionName
+    }
