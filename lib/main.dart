@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:vibration/vibration.dart';
 
 void main() {
-  // Chỉnh thanh trạng thái trong suốt cho đẹp
+  WidgetsFlutterBinding.ensureInitialized();
+  // Thanh trạng thái trong suốt
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,
@@ -19,10 +20,15 @@ class CitadelApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      debugShowCheckedModeBanner: false, // Tắt chữ Debug xấu xí
+      debugShowCheckedModeBanner: false,
+      // THEME TỐI GIẢN (Monochrome)
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: Colors.black,
-        colorScheme: const ColorScheme.dark(primary: Color(0xFF00FF88)), // Màu xanh Citadel
+        colorScheme: const ColorScheme.dark(
+          primary: Colors.white, // Màu chính là Trắng
+          secondary: Colors.grey,
+        ),
+        dialogBackgroundColor: const Color(0xFF1E1E1E), // Màu nền Dialog xám đậm dịu mắt
       ),
       home: const ScanScreen(),
     );
@@ -42,11 +48,13 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    // Cấu hình Camera: Tắt tự động lấy nét liên tục để tiết kiệm pin, chỉ lấy nét khi cần
     controller = MobileScannerController(
-      detectionSpeed: DetectionSpeed.noDuplicates, // Chống spam
+      // SỬA LOGIC: Cho phép quét lặp lại (normal) nhưng có độ trễ 500ms
+      detectionSpeed: DetectionSpeed.normal,
+      detectionTimeoutMs: 500,
       returnImage: false,
       torchEnabled: false,
+      autoStart: true,
     );
   }
 
@@ -55,34 +63,37 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     return Scaffold(
       body: Stack(
         children: [
-          // 1. Màn hình Camera Full
+          // 1. Camera
           MobileScanner(
             controller: controller,
-            onDetect: (capture) => _handleQr(capture),
+            onDetect: _handleQr,
           ),
 
-          // 2. Lớp phủ mờ (Overlay) cho ngầu
+          // 2. Khung viền Trắng tối giản
           _buildOverlay(),
 
           // 3. Nút Flash (Góc dưới)
           Positioned(
-            bottom: 60, left: 0, right: 0,
+            bottom: 80, left: 0, right: 0,
             child: Center(
               child: IconButton(
                 onPressed: () => controller.toggleTorch(),
                 icon: ValueListenableBuilder(
                   valueListenable: controller.torchState,
                   builder: (context, state, child) {
+                    // Nút thiết kế phẳng, đơn giản
+                    bool isOn = state == TorchState.on;
                     return Container(
-                      padding: const EdgeInsets.all(15),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: state == TorchState.on ? Colors.white : Colors.white24,
+                        color: isOn ? Colors.white : Colors.black54,
                         shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white24),
                       ),
                       child: Icon(
-                        state == TorchState.on ? Icons.flash_on : Icons.flash_off,
-                        color: state == TorchState.on ? Colors.black : Colors.white,
-                        size: 30,
+                        isOn ? Icons.flash_on : Icons.flash_off,
+                        color: isOn ? Colors.black : Colors.white,
+                        size: 26,
                       ),
                     );
                   },
@@ -95,76 +106,139 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
     );
   }
 
-  // Vẽ cái khung xanh xanh
   Widget _buildOverlay() {
     return Container(
       decoration: ShapeDecoration(
         shape: QrScannerOverlayShape(
-          borderColor: const Color(0xFF00FF88), // Màu xanh Hacker
-          borderRadius: 20,
-          borderLength: 40,
-          borderWidth: 10,
-          cutOutSize: 300, // Kích thước khung quét
+          borderColor: Colors.white, // Viền màu trắng sang trọng
+          borderRadius: 12,          // Bo góc nhẹ
+          borderLength: 30,          // Viền ngắn lại chút cho tinh tế
+          borderWidth: 6,            // Viền mỏng hơn
+          cutOutSize: 280,
+          overlayColor: Colors.black.withOpacity(0.6), // Nền tối hơn chút
         ),
       ),
     );
   }
 
-  // Xử lý khi quét được
   void _handleQr(BarcodeCapture capture) async {
-    if (_isProcessing) return;
+    if (_isProcessing) return; // Nếu đang hiện bảng thì thôi
+
     final List<Barcode> barcodes = capture.barcodes;
-    
     for (final barcode in barcodes) {
-      final code = barcode.rawValue;
-      if (code != null) {
+      final String? code = barcode.rawValue;
+
+      if (code != null && code.isNotEmpty) {
         setState(() => _isProcessing = true);
-        
-        // Rung cái bíp
+
+        // Rung rất nhẹ (Tick)
         if (await Vibration.hasVibrator() ?? false) {
-          Vibration.vibrate(duration: 100); 
+          Vibration.vibrate(duration: 50);
         }
 
-        // --- LOGIC CITADEL ---
-        if (code.contains('192.168.') || code.contains('?otp=')) {
-          // Link Server -> Mở luôn
-          _launchURL(code);
+        bool isUrl = code.startsWith('http://') || code.startsWith('https://');
+
+        if (isUrl) {
+          if (mounted) _showLinkConfirmDialog(code);
         } else {
-          // Text thường -> Copy
-          await Clipboard.setData(ClipboardData(text: code));
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text("Đã copy: $code"), 
-                backgroundColor: const Color(0xFF00FF88),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          }
-          // Đợi 2s rồi quét tiếp
-          await Future.delayed(const Duration(seconds: 2));
-          if (mounted) setState(() => _isProcessing = false);
+          if (mounted) _showTextResultDialog(code);
         }
-        break; 
+        break;
       }
     }
   }
 
+  // --- DIALOG TỐI GIẢN ---
+  void _showLinkConfirmDialog(String url) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), // Bo góc vuông hơn
+        title: const Text("Mở liên kết?", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(url, style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.4)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              // Mở khóa quét ngay sau khi đóng
+              Future.delayed(const Duration(milliseconds: 300), () {
+                if (mounted) setState(() => _isProcessing = false);
+              });
+            },
+            // Màu chữ xám (Trung tính)
+            child: const Text("Hủy", style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _launchURL(url);
+            },
+            // Màu chữ trắng (Nổi bật nhưng không chói)
+            child: const Text("Truy cập", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showTextResultDialog(String text) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Text("Kết quả", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        content: SelectableText(text, style: const TextStyle(color: Colors.white70, fontSize: 15)),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text("Đã sao chép"),
+                  duration: Duration(seconds: 1),
+                  backgroundColor: Colors.white24, // Thông báo màu tối
+                ),
+              );
+            },
+            child: const Text("Sao chép", style: TextStyle(color: Colors.white)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              Future.delayed(const Duration(milliseconds: 300), () {
+                if (mounted) setState(() => _isProcessing = false);
+              });
+            },
+            child: const Text("Đóng", style: TextStyle(color: Colors.grey)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _launchURL(String urlString) async {
-    final Uri url = Uri.parse(urlString);
     try {
+      final Uri url = Uri.parse(urlString);
       if (await canLaunchUrl(url)) {
         await launchUrl(url, mode: LaunchMode.externalApplication);
-        // Tự thoát app sau khi mở trình duyệt (để đỡ tốn RAM)
-        SystemNavigator.pop();
       }
     } catch (e) {
-      setState(() => _isProcessing = false);
+      // Bỏ qua lỗi
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 }
 
-// Class vẽ khung (Custom Shape)
+// Giữ nguyên Class vẽ khung nhưng đổi mặc định thành màu trắng
 class QrScannerOverlayShape extends ShapeBorder {
   final Color borderColor;
   final double borderWidth;
@@ -174,7 +248,7 @@ class QrScannerOverlayShape extends ShapeBorder {
   final double cutOutSize;
 
   QrScannerOverlayShape({
-    this.borderColor = Colors.red,
+    this.borderColor = Colors.white, // Mặc định trắng
     this.borderWidth = 10.0,
     this.overlayColor = const Color.fromRGBO(0, 0, 0, 80),
     this.borderRadius = 10,
@@ -201,85 +275,59 @@ class QrScannerOverlayShape extends ShapeBorder {
         ..lineTo(rect.right, rect.top);
     }
     return getLeftTopPath(rect)
-      ..addRect(
-        Rect.fromCenter(
-          center: rect.center,
-          width: cutOutSize,
-          height: cutOutSize,
-        ),
-      );
+      ..addRect(Rect.fromCenter(center: rect.center, width: cutOutSize, height: cutOutSize));
   }
 
   @override
-  void paint(Canvas canvas, Rect rect, TextDirection? textDirection) {
-    final width = rect.width;
-    final height = rect.height;
-    final borderOffset = borderWidth / 2;
-    final _cutOutSize = cutOutSize;
-    final _borderLength = borderLength;
-    final _borderRadius = borderRadius;
-
-    final backgroundPaint = Paint()
-      ..color = overlayColor
-      ..style = PaintingStyle.fill;
-
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
     final borderPaint = Paint()
       ..color = borderColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = borderWidth;
+    // ..strokeCap = StrokeCap.round; // Bo tròn đầu nét vẽ cho mềm
 
     final boxPaint = Paint()
-      ..color = borderColor
+      ..color = overlayColor
       ..style = PaintingStyle.fill;
 
     final cutOutRect = Rect.fromCenter(
       center: rect.center,
-      width: _cutOutSize,
-      height: _cutOutSize,
+      width: cutOutSize,
+      height: cutOutSize,
     );
 
     canvas.drawPath(
       Path.combine(
         PathOperation.difference,
         Path()..addRect(rect),
-        Path()
-          ..addRRect(
-            RRect.fromRectAndRadius(
-              cutOutRect,
-              Radius.circular(_borderRadius),
-            ),
-          ),
+        Path()..addRRect(RRect.fromRectAndRadius(cutOutRect, Radius.circular(borderRadius))),
       ),
-      backgroundPaint,
+      boxPaint,
     );
 
-    final borderPath = Path();
-    // Vẽ 4 góc (thủ công cho đẹp)
-    // Góc Trái Trên
-    borderPath.moveTo(cutOutRect.left, cutOutRect.top + _borderLength);
-    borderPath.lineTo(cutOutRect.left, cutOutRect.top + _borderRadius);
-    borderPath.quadraticBezierTo(cutOutRect.left, cutOutRect.top, cutOutRect.left + _borderRadius, cutOutRect.top);
-    borderPath.lineTo(cutOutRect.left + _borderLength, cutOutRect.top);
-    
-    // Góc Phải Trên
-    borderPath.moveTo(cutOutRect.right - _borderLength, cutOutRect.top);
-    borderPath.lineTo(cutOutRect.right - _borderRadius, cutOutRect.top);
-    borderPath.quadraticBezierTo(cutOutRect.right, cutOutRect.top, cutOutRect.right, cutOutRect.top + _borderRadius);
-    borderPath.lineTo(cutOutRect.right, cutOutRect.top + _borderLength);
+    final path = Path();
+    // Vẽ 4 góc (Code rút gọn)
+    path.moveTo(cutOutRect.left, cutOutRect.top + borderLength);
+    path.lineTo(cutOutRect.left, cutOutRect.top + borderRadius);
+    path.quadraticBezierTo(cutOutRect.left, cutOutRect.top, cutOutRect.left + borderRadius, cutOutRect.top);
+    path.lineTo(cutOutRect.left + borderLength, cutOutRect.top);
 
-    // Góc Phải Dưới
-    borderPath.moveTo(cutOutRect.right, cutOutRect.bottom - _borderLength);
-    borderPath.lineTo(cutOutRect.right, cutOutRect.bottom - _borderRadius);
-    borderPath.quadraticBezierTo(cutOutRect.right, cutOutRect.bottom, cutOutRect.right - _borderRadius, cutOutRect.bottom);
-    borderPath.lineTo(cutOutRect.right - _borderLength, cutOutRect.bottom);
+    path.moveTo(cutOutRect.right - borderLength, cutOutRect.top);
+    path.lineTo(cutOutRect.right - borderRadius, cutOutRect.top);
+    path.quadraticBezierTo(cutOutRect.right, cutOutRect.top, cutOutRect.right, cutOutRect.top + borderRadius);
+    path.lineTo(cutOutRect.right, cutOutRect.top + borderLength);
 
-    // Góc Trái Dưới
-    borderPath.moveTo(cutOutRect.left + _borderLength, cutOutRect.bottom);
-    borderPath.lineTo(cutOutRect.left + _borderRadius, cutOutRect.bottom);
-    borderPath.quadraticBezierTo(cutOutRect.left, cutOutRect.bottom, cutOutRect.left, cutOutRect.bottom - _borderRadius);
-    borderPath.lineTo(cutOutRect.left, cutOutRect.bottom - _borderLength);
+    path.moveTo(cutOutRect.right, cutOutRect.bottom - borderLength);
+    path.lineTo(cutOutRect.right, cutOutRect.bottom - borderRadius);
+    path.quadraticBezierTo(cutOutRect.right, cutOutRect.bottom, cutOutRect.right - borderRadius, cutOutRect.bottom);
+    path.lineTo(cutOutRect.right - borderLength, cutOutRect.bottom);
 
-    canvas.drawPath(borderPath, borderPaint);
+    path.moveTo(cutOutRect.left + borderLength, cutOutRect.bottom);
+    path.lineTo(cutOutRect.left + borderRadius, cutOutRect.bottom);
+    path.quadraticBezierTo(cutOutRect.left, cutOutRect.bottom, cutOutRect.left, cutOutRect.bottom - borderRadius);
+    path.lineTo(cutOutRect.left, cutOutRect.bottom - borderLength);
+
+    canvas.drawPath(path, borderPaint);
   }
 
   @override
